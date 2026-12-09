@@ -36,7 +36,7 @@
   if (tool === 'stamp') {
     groups = [group('Property & buyer', [num('price', 'Purchase price (£)', 250000, '', 1), ...taxFields.filter(f => !['taxMode', 'manualTax'].includes(f.id))])];
   } else if (tool === 'yield') {
-    groups = [group('Property & income', [num('price', 'Purchase price (£)', 150000, '', 1), num('rent', 'Monthly rent (£)', 750)]), group('Finance', financeFields), group('Running costs', runningFields)];
+    groups = [group('Property & income', [{ ...num('price', 'Purchase price (£)', 150000, '', 1), when: d => d.strategy !== 'sa' }, num('rent', 'Monthly rent (£)', 750)]), group('Finance', financeFields), group('Running costs', runningFields)];
   } else if (tool === 'bmv') {
     groups = [group('Value & purchase', [num('marketValue', 'Current open-market value (£)', 200000, 'Use evidenced comparable sales or a professional valuation.', 1), num('price', 'Purchase / offer price (£)', 150000, '', 1), select('compare', 'Compare total cost against', 'market', options(['market', 'Current market value'], ['gdv', 'Value after works (GDV)'])), { ...num('gdv', 'Value after works (£)', 220000, '', 1), when: d => d.compare === 'gdv' }]), group('Purchase tax', taxFields), group('Acquisition & works', acquisitionFields.filter(f => f.id !== 'financeFee')), group('Potential sale', [num('sellingPct', 'Selling costs (%)', 1.5, 'Percentage of the comparison value; include any applicable VAT.', 0, 100), num('holding', 'Holding / finance costs (£)', 0)])];
   } else if (tool === 'residual') {
@@ -96,23 +96,46 @@
       group('Kestrel evidence checks', [reviewed('planningCheck', 'Planning / prior approval route'), reviewed('titleCheck', 'Title, possession & building constraints'), reviewed('costCheck', 'Conversion scope & cost plan'), reviewed('valueCheck', 'Sales / rental comparables & demand'), reviewed('fundingCheck', 'Purchase finance & exit terms')], () => true, 'Record your own evidence review. These selections do not verify planning eligibility or approve an investment.')
     ];
   } else {
-    groups = [group('Choose your strategy', [select('strategy', 'Investment strategy', 'btl', options(['btl', 'Buy-to-let'], ['flip', 'Flip — buy, improve and sell'], ['brr', 'BRR — buy, refurbish, refinance and rent'], ['hmo', 'HMO — room-by-room rental'], ['sa', 'Serviced accommodation']))]),
-      group('Property & income', [num('price', 'Purchase price (£)', 150000, '', 1),
+    groups = [group('Choose your strategy', [select('strategy', 'Investment strategy', 'btl', options(['btl', 'Buy-to-let'], ['flip', 'Flip — buy, improve and sell'], ['brr', 'BRR — buy, refurbish, refinance and rent'], ['hmo', 'HMO — room-by-room rental'], ['sa', 'Rent-to-rent serviced accommodation']))]),
+      group('Property & income', [{ ...num('price', 'Purchase price (£)', 150000, '', 1), when: d => d.strategy !== 'sa' },
         { ...num('rent', 'Monthly rent (£)', 750), when: d => ['btl', 'brr'].includes(d.strategy) },
         { ...num('rooms', 'Lettable rooms', 5, '', 1, 100), step: 1, when: d => d.strategy === 'hmo' },
         { ...num('roomRent', 'Monthly rent per room (£)', 500), when: d => d.strategy === 'hmo' },
         { ...num('nightlyRate', 'Average nightly rate (£)', 100), when: d => d.strategy === 'sa' },
         { ...num('occupancy', 'Occupied nights (%)', 70, '', 0, 100), when: d => d.strategy === 'sa' },
-        { ...num('operatingPct', 'Operating costs (% of revenue)', 30, 'Cleaning, platform fees, laundry, management and consumables. Add separate fixed bills under Running costs.', 0, 100), when: d => d.strategy === 'sa' },
         { ...num('saleValue', 'Expected sale value (£)', 220000, '', 1), when: d => d.strategy === 'flip' },
         { ...num('arv', 'Value on refinance (£)', 220000, 'Refinancing depends on lender terms and an acceptable valuation.', 1), when: d => d.strategy === 'brr' }]),
-      group('Purchase tax', taxFields), group('Acquisition & works', acquisitionFields),
-      group('Mortgage', financeFields, d => ['btl', 'hmo', 'sa'].includes(d.strategy)),
+      group('Rent-to-rent serviced accommodation', [
+        { ...num('units', 'Lettable units', 1, 'A whole property let per booking counts as one unit.', 1, 10000), step: 1 },
+        { ...num('availableDays', 'Available nights per unit / year', 365, 'Fixed monthly rent and bills still apply throughout the year.', 1, 366), step: 1 },
+        num('averageStay', 'Average stay (nights)', 4, 'Used to calculate cleaning costs per stay.', 1, 366),
+        num('bookingPct', 'Booking / platform fees (%)', 12, 'Applied to accommodation revenue.', 0, 100),
+        num('cleaningPerStay', 'Net cleaning / laundry cost per stay (£)', 40, 'Cost less any cleaning fee recovered from guests after its own fees. Do not include recovered fees in the nightly rate.'),
+        num('occupiedNightCost', 'Other cost per occupied unit-night (£)', 8, 'Consumables and other occupancy-linked costs; exclude fixed bills and cleaning.')
+      ], d => d.strategy === 'sa', 'Lease and operate the property for nightly stays. Property purchase, mortgage and capital appreciation are not part of this model.'),
+      group('Rent-to-rent fixed monthly costs', [
+        num('landlordRent', 'Rent paid to landlord / month (£)', 1500),
+        num('saUtilities', 'Utilities / month (£)', 250),
+        num('propertyTax', 'Council tax / business rates / month (£)', 150, 'Enter your own allowance; tax treatment is not calculated.'),
+        num('saInsurance', 'Insurance / month (£)', 50),
+        num('otherFixed', 'Other fixed costs / month (£)', 50, 'Include subscriptions and ongoing licence costs.')
+      ], d => d.strategy === 'sa', 'Enter totals for the whole operation. These remain payable even at zero occupancy.'),
+      group('Rent-to-rent revenue-based costs', [
+        num('saManagementPct', 'Management fee (%)', 0, 'Percentage of collected accommodation revenue; zero for self-management.', 0, 100),
+        num('saMaintenancePct', 'Maintenance reserve (%)', 5, 'Percentage of collected accommodation revenue.', 0, 100)
+      ], d => d.strategy === 'sa'),
+      group('Rent-to-rent upfront cash', [
+        num('setupCost', 'Non-refundable setup costs (£)', 10000, 'Include furniture, fit-out, legal, sourcing, licence and other initial costs once. Include any initial rent payment here only if it is additional to the 12 months of landlord rent already modelled.'),
+        num('deposit', 'Refundable landlord deposit (£)', 3000, 'Cash tied up, not an operating expense.'),
+        num('workingCapital', 'Working capital reserve (£)', 3000, 'Cash held to cover costs and voids; not deducted again as an expense.')
+      ], d => d.strategy === 'sa'),
+      group('Purchase tax', taxFields, d => d.strategy !== 'sa'), group('Acquisition & works', acquisitionFields, d => d.strategy !== 'sa'),
+      group('Mortgage', financeFields, d => ['btl', 'hmo'].includes(d.strategy)),
       group('Project funding & holding', bridgeFields, d => ['flip', 'brr'].includes(d.strategy)),
       group('Refinance', [num('refiLtv', 'Refinance LTV (%)', 75, '', 0, 99), select('finance', 'Refinance mortgage type', 'interest', options(['interest', 'Interest-only'], ['repayment', 'Repayment'])), num('rate', 'Annual mortgage interest (%)', 5, '', 0, 100), num('term', 'Mortgage term (years)', 25, '', 1, 50), num('refiFee', 'Refinance fees (£)', 1500)], d => d.strategy === 'brr'),
       group('Sale costs', [num('sellingPct', 'Selling costs (%)', 1.5, '', 0, 100), num('saleLegal', 'Sale legal fees (£)', 1500)], d => d.strategy === 'flip'),
-      group('Running costs', runningFields.map(f => ['voidPct', 'managementPct', 'maintenancePct'].includes(f.id) ? { ...f, when: d => d.strategy !== 'sa' } : f), d => d.strategy !== 'flip'),
-      group('Long-term assumptions', projectionFields, d => d.strategy !== 'flip', 'Mortgage rates and occupancy stay constant. Interest-only loan maturity, refinancing, tax and sale costs are excluded from these holding projections.')];
+      group('Running costs', runningFields, d => !['flip', 'sa'].includes(d.strategy)),
+      group('Long-term assumptions', projectionFields, d => !['flip', 'sa'].includes(d.strategy), 'Mortgage rates and occupancy stay constant. Interest-only loan maturity, refinancing, tax and sale costs are excluded from these holding projections.')];
   }
   // Refinance and mortgage use the same input names, so inactive groups contribute no values.
   form.innerHTML = groups.map((g, index) => '<fieldset data-group="' + index + '"><legend>' + esc(g.title) + '</legend>' + (g.help ? '<p class="field-help group-help">' + esc(g.help) + '</p>' : '') + '<div class="fields">' + g.fields.map(f => {
@@ -145,6 +168,8 @@
         });
       });
     }
+    const purchaseExplanation = document.getElementById('purchase-explanation');
+    if (purchaseExplanation) purchaseExplanation.hidden = data().strategy === 'sa';
   }
   const metric = (label, value, help = '') => '<div class="metric"><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd>' + (help ? '<small>' + esc(help) + '</small>' : '') + '</div>';
   const rows = entries => '<dl class="breakdown">' + entries.map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(money(value)) + '</dd></div>').join('') + '</dl>';
@@ -163,7 +188,7 @@
   }
   function recalculate() {
     visibility();
-    if (!form.checkValidity()) { error.hidden = false; error.textContent = 'Enter valid numbers in all visible fields. Purchase prices and values must be greater than zero.'; output.hidden = true; return; }
+    if (!form.checkValidity()) { error.hidden = false; error.textContent = 'Enter valid numbers in all visible fields using the ranges shown.'; output.hidden = true; return; }
     try {
       const d = data();
       let html = '';
@@ -201,6 +226,34 @@
       } else if (tool === 'bmv') {
         const result = C.bmv(d);
         html = metrics([['BMV discount', pct(result.discount), 'Current market value less price, ÷ current value'], ['Value gap before costs', money(result.equityBeforeCosts)], ['Surplus after acquisition & works', money(result.surplus), 'Comparison value less total acquisition & works'], ['Estimated sale profit', money(result.profit), 'After entered selling and holding costs']]) + purchase(result.buy) + '<h3>Potential sale breakdown</h3>' + rows([['Comparison value', result.targetValue], ['Selling costs', -result.sellingCosts], ['Holding / finance costs', -d.holding], ['Estimated profit before tax', result.profit]]) + '<p class="result-note">Return on total project cost: <strong>' + pct(result.returnOnCost) + '</strong>. This is an unlevered cost-based return; a refinance or mortgage is not modelled. A value gap is not independently verified equity or cash profit.</p>';
+      } else if (d.strategy === 'sa') {
+        const r = window.KestrelRentToRent.calculate({
+          ...window.KestrelRentToRent.defaults, ...d, model: 'sa',
+          utilities: d.saUtilities, insurance: d.saInsurance,
+          managementPct: d.saManagementPct, maintenancePct: d.saMaintenancePct
+        });
+        const breakEven = r.breakEven == null ? 'No positive margin' : r.breakEven > 100 ? 'Above 100%' : pct(r.breakEven);
+        html = '<h3>Rent-to-rent serviced accommodation</h3>' + metrics([
+          ['Monthly operating cash flow', money(r.monthlyCashflow), 'After landlord rent and operating costs; before tax and financing.'],
+          ['Annual operating cash flow', money(r.annualCashflow)],
+          ['Annual cash-on-cash return', pct(r.roi), 'Annual operating cash flow ÷ setup costs, deposit and working capital.'],
+          ['Break-even paid occupancy', breakEven, r.breakEven > 100 ? pct(r.breakEven) + ' required; even full occupancy loses money.' : 'Operating costs covered; excludes setup recovery.']
+        ]) + '<h3>Monthly operating breakdown</h3>' + rows([
+          ['Collected accommodation revenue', r.revenue / 12],
+          ['Rent paid to landlord', -r.fixed.landlordRent], ['Utilities', -r.fixed.utilities],
+          ['Council tax / business rates allowance', -r.fixed.propertyTax], ['Insurance', -r.fixed.insurance],
+          ['Other fixed costs', -r.fixed.otherFixed], ['Booking / platform fees', -r.fees / 12],
+          ['Management fees', -r.management / 12], ['Maintenance reserve', -r.maintenance / 12],
+          ['Net cleaning / laundry', -r.cleaning / 12], ['Other occupied-night costs', -r.otherVariable / 12],
+          ['Monthly operating cash flow', r.monthlyCashflow]
+        ]) + '<h3>Upfront cash committed</h3>' + rows([
+          ['Non-refundable setup costs', r.setupCost], ['Refundable landlord deposit', r.deposit],
+          ['Working capital reserve', r.workingCapital], ['Total upfront cash', r.initialCash],
+          ['Annual operating cash flow less setup spend', r.annualCashAfterSetup]
+        ]) + '<p class="result-note">Simple cash recovery period: <strong>' + (r.paybackMonths == null ? 'N/A' : r.paybackMonths.toFixed(1) + ' months') + '</strong> at unchanged positive cash flow. Deposit and working capital are included in cash committed, not charged again as expenses. No property purchase, mortgage, purchase-price yield, equity or capital growth is included.</p>';
+        if (r.monthlyCashflow < 0) html += '<p class="result-note"><strong>Operating loss:</strong> these inputs lose money at the selected occupancy.</p>';
+        if (r.totalFeePct >= 100) html += '<p class="result-note"><strong>Check your costs:</strong> revenue-based fees and allowances total ' + pct(r.totalFeePct) + '.</p>';
+        html += '<h3>Occupancy sensitivity</h3><div class="table-scroll"><table><caption>All other inputs remain fixed. Results are annual averages before tax and financing.</caption><thead><tr><th>Paid occupancy</th><th>Monthly revenue</th><th>Monthly cash flow</th><th>Annual cash-on-cash return</th></tr></thead><tbody>' + r.scenarios.map(v => '<tr><th scope="row">' + pct(v.occupancy) + '</th><td>' + money(v.revenue / 12) + '</td><td>' + money(v.monthlyCashflow) + '</td><td>' + pct(v.roi) + '</td></tr>').join('') + '</tbody></table></div><p class="result-note">Use costs including any unrecoverable VAT. VAT liability, tax, financing, lease termination and exit costs are not calculated. Check lease permission and any planning or licensing requirements before committing. <a href="rent-to-rent-calculator.html">Open the dedicated rent-to-rent calculator for an occupancy slider and cash-flow chart.</a></p>';
       } else if (d.strategy === 'flip') {
         const result = C.flip(d);
         html = metrics([['Estimated profit before tax', money(result.profit)], ['Cash required during project', money(result.capital), 'Includes accrued bridge interest & holding costs'], ['Return on cash committed', pct(result.cashReturn), 'Project return; not annualised'], ['Return on total project cost', pct(result.returnOnCost)]]) + purchase(result.buy) + '<h3>Project & sale breakdown</h3>' + rows([['Bridging loan', result.bridge], ['Bridging interest', result.bridgeInterest], ['Holding costs', result.holding], ['Selling & sale legal costs', result.sellingCosts], ['Total project cost', result.projectCost], ['Expected sale proceeds', result.saleValue], ['Profit before tax', result.profit]]) + '<p class="result-note">Cash required assumes all works are paid from cash and sale costs are deducted from sale proceeds. Bridging interest is simple and accrued; compounded interest or retained-interest facility limits are not modelled.</p>';
@@ -210,7 +263,7 @@
         if (d.strategy === 'brr') html += '<h3>Refinance breakdown</h3>' + rows([['Initial cash required', result.initialCash], ['Bridging loan to repay', result.bridge], ['Bridging interest', result.bridgeInterest], ['Holding costs', result.holding], ['Refinance fees', result.refiFee], ['Total project investment', result.totalCost], ['New mortgage', result.debt.principal], ['Cash released after bridge repayment', result.released], ['Cash left in project', result.cashLeft], ['Equity at refinance value', result.equity]]) + '<p class="result-note">The holding projection begins after refurbishment and refinance. Released cash is new borrowing. A negative cash-left figure represents cash extracted beyond the modelled investment, not a guaranteed profit.</p>';
         html += cashflow(result, d) + '<p class="result-note">Net operating yield: <strong>' + pct(result.netYield) + '</strong> on ' + (d.strategy === 'brr' ? 'refinance value' : 'purchase price') + '.</p>' + longterm(result, d);
       }
-      if (!['stamp', 'yield'].includes(tool) && d.taxMode === 'auto') html += '<p class="result-note"><strong>Purchase tax assumption:</strong> ' + esc(C.sdlt(tool === 'residual' ? d.landPrice : d.price, d).note) + ' England / Northern Ireland only.</p>';
+      if (!['stamp', 'yield'].includes(tool) && d.strategy !== 'sa' && d.taxMode === 'auto') html += '<p class="result-note"><strong>Purchase tax assumption:</strong> ' + esc(C.sdlt(tool === 'residual' ? d.landPrice : d.price, d).note) + ' England / Northern Ireland only.</p>';
       output.innerHTML = html;
       error.hidden = true; output.hidden = false;
     } catch (e) { error.hidden = false; error.textContent = e.message; output.hidden = true; }
@@ -222,3 +275,4 @@
   document.getElementById('print-results').addEventListener('click', () => window.print());
   recalculate();
 })();
+
